@@ -221,3 +221,10 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# C++ build artifacts
+build/
+*.o
+*.exe
+engine/quant_engine
+

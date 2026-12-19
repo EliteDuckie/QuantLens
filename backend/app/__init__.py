@@ -1,0 +1,1 @@
+"""QuantLens FastAPI backend package."""

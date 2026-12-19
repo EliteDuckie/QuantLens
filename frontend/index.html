@@ -1,0 +1,610 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QuantLens — Statistical &amp; Stock Anomaly Detection</title>
+
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+    rel="stylesheet"
+  />
+
+  <!-- Tailwind CSS via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+          },
+          colors: {
+            canvas: '#080c14',
+            surface: '#0f1623',
+            elevated: '#161f31',
+          },
+        },
+      },
+    };
+  </script>
+
+  <!-- Chart.js via CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body class="bg-canvas text-slate-100 font-sans antialiased min-h-screen selection:bg-sky-500/30 selection:text-sky-200">
+
+  <!-- Top Navigation Header -->
+  <header class="sticky top-0 z-30 border-b border-slate-800/80 bg-canvas/90 backdrop-blur-md">
+    <div class="max-w-[1600px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+      <!-- Brand -->
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-sky-500/20">
+          <svg class="w-5 h-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 17l5-5 4 4 7-9M15 7h4v4" />
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-lg font-bold tracking-tight text-white">QuantLens</h1>
+            <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded text-[11px] font-mono font-medium bg-sky-500/10 text-sky-300 border border-sky-500/20">
+              C++17 Engine
+            </span>
+          </div>
+          <p class="text-xs text-slate-400 hidden sm:block">Statistical &amp; Stock Anomaly Detection Platform</p>
+        </div>
+      </div>
+
+      <!-- Right Controls: API Base URL + Health Status -->
+      <div class="flex items-center gap-3">
+        <div class="hidden md:flex items-center gap-1.5 bg-surface border border-slate-800 rounded-lg px-2.5 py-1.5">
+          <span class="text-[11px] font-medium text-slate-400 uppercase tracking-wider">API</span>
+          <input
+            id="apiBaseUrlInput"
+            type="text"
+            value="http://127.0.0.1:8000"
+            aria-label="Backend API Base URL"
+            class="bg-transparent text-xs font-mono text-slate-200 focus:outline-none w-44"
+          />
+        </div>
+
+        <button
+          id="healthBadge"
+          type="button"
+          title="Click to re-check backend health"
+          class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-slate-800 bg-surface hover:bg-elevated transition text-xs font-medium text-slate-300"
+        >
+          <span id="healthDot" class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+          <span id="healthText">Checking API...</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="max-w-[1600px] mx-auto px-4 sm:px-6 py-6">
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+      <!-- Left/Primary Column (9 cols on lg+) -->
+      <div class="lg:col-span-9 space-y-6">
+
+        <!-- Top Input Bar Card -->
+        <section class="bg-surface border border-slate-800/90 rounded-2xl p-5 shadow-xl shadow-black/20">
+          <!-- Mode Tabs -->
+          <div class="flex flex-wrap items-center justify-between gap-3 pb-4 mb-4 border-b border-slate-800/80">
+            <div class="inline-flex p-1 rounded-xl bg-canvas border border-slate-800" role="tablist">
+              <button
+                id="tabTicker"
+                type="button"
+                role="tab"
+                aria-selected="true"
+                class="tab-btn active px-4 py-2 rounded-lg text-sm font-medium transition flex items-center gap-2"
+              >
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
+                </svg>
+                Stock Ticker
+              </button>
+              <button
+                id="tabCsv"
+                type="button"
+                role="tab"
+                aria-selected="false"
+                class="tab-btn px-4 py-2 rounded-lg text-sm font-medium transition flex items-center gap-2"
+              >
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+                </svg>
+                CSV Upload
+              </button>
+            </div>
+
+            <!-- Quick Tickers (shown in Ticker mode) -->
+            <div id="quickTickersWrap" class="flex items-center gap-1.5 flex-wrap">
+              <span class="text-xs text-slate-500 mr-1">Quick:</span>
+              <button type="button" data-ticker="NVDA" class="quick-ticker px-2.5 py-1 rounded-md text-xs font-mono bg-elevated hover:bg-sky-500/20 text-slate-300 hover:text-sky-300 border border-slate-700/70 transition">NVDA</button>
+              <button type="button" data-ticker="AAPL" class="quick-ticker px-2.5 py-1 rounded-md text-xs font-mono bg-elevated hover:bg-sky-500/20 text-slate-300 hover:text-sky-300 border border-slate-700/70 transition">AAPL</button>
+              <button type="button" data-ticker="SPY" class="quick-ticker px-2.5 py-1 rounded-md text-xs font-mono bg-elevated hover:bg-sky-500/20 text-slate-300 hover:text-sky-300 border border-slate-700/70 transition">SPY</button>
+              <button type="button" data-ticker="MSFT" class="quick-ticker px-2.5 py-1 rounded-md text-xs font-mono bg-elevated hover:bg-sky-500/20 text-slate-300 hover:text-sky-300 border border-slate-700/70 transition">MSFT</button>
+              <button type="button" data-ticker="TSLA" class="quick-ticker px-2.5 py-1 rounded-md text-xs font-mono bg-elevated hover:bg-sky-500/20 text-slate-300 hover:text-sky-300 border border-slate-700/70 transition">TSLA</button>
+            </div>
+          </div>
+
+          <form id="analyzeForm" class="space-y-4">
+            <!-- Ticker Mode Controls -->
+            <div id="tickerModePanel" class="grid grid-cols-1 sm:grid-cols-12 gap-4">
+              <div class="sm:col-span-6 relative" id="tickerComboboxWrap">
+                <label for="tickerInput" class="block text-xs font-medium text-slate-400 uppercase tracking-wider mb-1.5">
+                  Ticker Symbol
+                </label>
+                <div class="relative">
+                  <svg
+                    class="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                    stroke-width="2"
+                  >
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 1010.5 18a7.5 7.5 0 006.15-3.35z" />
+                  </svg>
+                  <input
+                    id="tickerInput"
+                    type="text"
+                    value="NVDA"
+                    placeholder="Search ticker or company (e.g. N, AAPL, SPY)..."
+                    autocomplete="off"
+                    role="combobox"
+                    aria-autocomplete="list"
+                    aria-expanded="false"
+                    aria-controls="tickerDropdown"
+                    class="w-full pl-10 pr-9 py-2.5 rounded-xl bg-canvas border border-slate-700/80 text-white font-mono text-sm uppercase placeholder:normal-case placeholder:font-sans placeholder:text-slate-500 focus:outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 transition"
+                  />
+                  <button
+                    id="clearTickerBtn"
+                    type="button"
+                    aria-label="Clear ticker"
+                    title="Clear ticker"
+                    class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-md text-slate-400 hover:text-white hover:bg-slate-800 flex items-center justify-center text-sm leading-none transition"
+                  >&times;</button>
+                </div>
+
+                <!-- Autocomplete / Recent / Recommended Dropdown -->
+                <div
+                  id="tickerDropdown"
+                  role="listbox"
+                  class="hidden absolute left-0 right-0 mt-1.5 z-40 rounded-xl bg-surface border border-slate-700/90 shadow-2xl shadow-black/60 max-h-80 overflow-y-auto custom-scrollbar"
+                ></div>
+              </div>
+
+              <div class="sm:col-span-6">
+                <label for="periodSelect" class="flex items-center gap-1.5 text-xs font-medium text-slate-400 uppercase tracking-wider mb-1.5">
+                  Lookback Period
+                  <button
+                    type="button"
+                    class="help-tip"
+                    aria-label="What is Lookback Period?"
+                    data-tooltip="How far back in time to fetch daily historical closing prices from market data (e.g., 6mo fetches roughly 125 trading days)."
+                  >?</button>
+                </label>
+                <select
+                  id="periodSelect"
+                  class="w-full px-3.5 py-2.5 rounded-xl bg-canvas border border-slate-700/80 text-white text-sm focus:outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 transition"
+                >
+                  <option value="3mo">3 Months (3mo)</option>
+                  <option value="6mo" selected>6 Months (6mo)</option>
+                  <option value="1y">1 Year (1y)</option>
+                  <option value="2y">2 Years (2y)</option>
+                </select>
+              </div>
+            </div>
+
+            <!-- CSV Upload Mode Controls -->
+            <div id="csvModePanel" class="hidden grid grid-cols-1 sm:grid-cols-12 gap-4 items-end">
+              <div class="sm:col-span-8">
+                <label for="csvFileInput" class="block text-xs font-medium text-slate-400 uppercase tracking-wider mb-1.5">
+                  Upload Time-Series CSV (<code class="text-sky-400 normal-case">timestamp,value</code>)
+                </label>
+                <label
+                  id="csvDropZone"
+                  for="csvFileInput"
+                  class="flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-canvas border border-dashed border-slate-700 hover:border-sky-500/70 cursor-pointer transition"
+                >
+                  <div class="flex items-center gap-3 min-w-0">
+                    <svg class="w-5 h-5 text-sky-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                    </svg>
+                    <span id="csvFileLabel" class="text-sm text-slate-300 truncate">
+                      Choose a .csv file or drag &amp; drop here
+                    </span>
+                  </div>
+                  <span class="shrink-0 px-2.5 py-1 rounded-lg text-xs font-medium bg-elevated text-slate-300 border border-slate-700">
+                    Browse
+                  </span>
+                  <input id="csvFileInput" type="file" accept=".csv,text/csv" class="hidden" />
+                </label>
+              </div>
+
+              <div class="sm:col-span-4">
+                <button
+                  id="loadSampleBtn"
+                  type="button"
+                  class="w-full px-4 py-2.5 rounded-xl bg-elevated hover:bg-slate-700/80 border border-slate-700 text-sky-300 text-sm font-medium transition flex items-center justify-center gap-2"
+                >
+                  <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                  </svg>
+                  Load Sample Data
+                </button>
+              </div>
+            </div>
+
+            <!-- Shared Parameters + Analyze Button -->
+            <div class="grid grid-cols-1 sm:grid-cols-12 gap-4 pt-2 items-end">
+              <div class="sm:col-span-3">
+                <label for="windowInput" class="flex items-center gap-1.5 text-xs font-medium text-slate-400 uppercase tracking-wider mb-1.5">
+                  Rolling Window
+                  <button
+                    type="button"
+                    class="help-tip"
+                    aria-label="What is Rolling Window?"
+                    data-tooltip="Number of consecutive days used to compute the local moving average and Bollinger Bands. Smaller windows react faster; 20 days (~1 trading month) is the finance standard."
+                  >?</button>
+                </label>
+                <div class="relative">
+                  <input
+                    id="windowInput"
+                    type="number"
+                    inputmode="numeric"
+                    min="2"
+                    max="250"
+                    value="20"
+                    class="w-full px-3.5 py-2.5 pr-14 rounded-xl bg-canvas border border-slate-700/80 text-white font-mono text-sm focus:outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 transition"
+                  />
+                  <span class="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-500">days</span>
+                </div>
+              </div>
+
+              <div class="sm:col-span-6">
+                <div class="flex items-center justify-between mb-1.5">
+                  <label for="zThresholdSlider" class="flex items-center gap-1.5 text-xs font-medium text-slate-400 uppercase tracking-wider">
+                    Z-Score Threshold
+                    <button
+                      type="button"
+                      class="help-tip"
+                      aria-label="What is Z-Score Threshold?"
+                      data-tooltip="How many rolling standard deviations (σ) a price must move away from its moving average to be flagged as an anomaly. Higher values (e.g. 3.0σ) catch only extreme spikes/crashes; lower values (e.g. 2.0σ) are more sensitive."
+                    >?</button>
+                  </label>
+                  <span id="zThresholdValue" class="text-xs font-mono font-semibold text-sky-400 bg-sky-500/10 px-2 py-0.5 rounded border border-sky-500/20">
+                    2.5σ
+                  </span>
+                </div>
+                <div class="flex items-center gap-3 h-[42px] px-3 rounded-xl bg-canvas border border-slate-700/80">
+                  <span class="text-[11px] font-mono text-slate-500">1.0</span>
+                  <input
+                    id="zThresholdSlider"
+                    type="range"
+                    min="1.0"
+                    max="4.5"
+                    step="0.1"
+                    value="2.5"
+                    class="w-full custom-slider"
+                  />
+                  <span class="text-[11px] font-mono text-slate-500">4.5</span>
+                </div>
+              </div>
+
+              <div class="sm:col-span-3">
+                <button
+                  id="analyzeBtn"
+                  type="submit"
+                  class="w-full h-[42px] px-5 rounded-xl bg-sky-500 hover:bg-sky-400 active:bg-sky-600 disabled:opacity-50 disabled:cursor-not-allowed text-slate-950 font-semibold text-sm shadow-lg shadow-sky-500/20 transition flex items-center justify-center gap-2"
+                >
+                  <svg id="analyzeSpinner" class="hidden w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
+                  </svg>
+                  <span id="analyzeBtnText">Analyze</span>
+                </button>
+              </div>
+            </div>
+          </form>
+        </section>
+
+        <!-- Error Alert Banner -->
+        <div
+          id="errorBanner"
+          role="alert"
+          class="hidden rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-200 flex items-start justify-between gap-3"
+        >
+          <div class="flex items-start gap-2.5">
+            <svg class="w-5 h-5 text-rose-400 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
+            </svg>
+            <div>
+              <p class="font-semibold text-rose-300">Analysis Error</p>
+              <p id="errorMessage" class="text-rose-200/90 mt-0.5"></p>
+            </div>
+          </div>
+          <button id="dismissErrorBtn" type="button" class="text-rose-300 hover:text-white p-1" aria-label="Dismiss error">&times;</button>
+        </div>
+
+        <!-- Fallback Info Banner -->
+        <div
+          id="fallbackBanner"
+          class="hidden rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-sm text-amber-200 flex items-start justify-between gap-3"
+        >
+          <div class="flex items-start gap-2.5">
+            <svg class="w-5 h-5 text-amber-400 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+            <div>
+              <p class="font-semibold text-amber-300">Fallback Dataset Used</p>
+              <p id="fallbackMessage" class="text-amber-200/90 mt-0.5"></p>
+            </div>
+          </div>
+          <button id="dismissFallbackBtn" type="button" class="text-amber-300 hover:text-white p-1" aria-label="Dismiss notice">&times;</button>
+        </div>
+
+        <!-- KPI Summary Cards Row -->
+        <section class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-4">
+          <div class="kpi-card bg-surface border border-slate-800/90 rounded-2xl p-4">
+            <div class="flex items-center justify-between gap-1">
+              <p class="text-xs font-medium text-slate-400 uppercase tracking-wider">Mean Price / Value</p>
+              <button
+                type="button"
+                class="help-tip"
+                aria-label="What is Mean Price / Value?"
+                data-tooltip="The arithmetic average of all values across the selected time range, alongside the lowest (Min) and highest (Max) points."
+              >?</button>
+            </div>
+            <p id="kpiMean" class="mt-2 text-2xl font-mono font-semibold text-white">—</p>
+            <p id="kpiRange" class="mt-1 text-xs font-mono text-slate-500">Min — / Max —</p>
+          </div>
+
+          <div class="kpi-card bg-surface border border-slate-800/90 rounded-2xl p-4">
+            <div class="flex items-center justify-between gap-1">
+              <p class="text-xs font-medium text-slate-400 uppercase tracking-wider">Volatility (Std Dev)</p>
+              <button
+                type="button"
+                class="help-tip"
+                aria-label="What is Volatility (Std Dev)?"
+                data-tooltip="Sample standard deviation measuring how widely prices fluctuate around the mean (higher = more volatile). Trend shows the simple linear regression slope per day."
+              >?</button>
+            </div>
+            <p id="kpiStdDev" class="mt-2 text-2xl font-mono font-semibold text-white">—</p>
+            <p id="kpiSlope" class="mt-1 text-xs font-mono text-slate-500">Trend: —</p>
+          </div>
+
+          <div class="kpi-card bg-surface border border-slate-800/90 rounded-2xl p-4">
+            <div class="flex items-center justify-between gap-1">
+              <p class="text-xs font-medium text-slate-400 uppercase tracking-wider">Anomalies Flagged</p>
+              <button
+                type="button"
+                class="help-tip"
+                aria-label="What are Flagged Anomalies?"
+                data-tooltip="Count of data points where |Z-score| ≥ your threshold, indicating an unusual sudden spike or crash relative to recent price behavior."
+              >?</button>
+            </div>
+            <p id="kpiAnomalies" class="mt-2 text-2xl font-mono font-semibold text-rose-400">—</p>
+            <p id="kpiAnomalyRate" class="mt-1 text-xs font-mono text-slate-500">|z| &ge; —</p>
+          </div>
+
+          <div class="kpi-card bg-surface border border-slate-800/90 rounded-2xl p-4">
+            <div class="flex items-center justify-between gap-1">
+              <p class="text-xs font-medium text-slate-400 uppercase tracking-wider">Max Drawdown</p>
+              <button
+                type="button"
+                class="help-tip"
+                aria-label="What is Max Drawdown?"
+                data-tooltip="The largest peak-to-trough percentage drop in the series. A core risk metric showing the worst loss from a previous high."
+              >?</button>
+            </div>
+            <p id="kpiDrawdown" class="mt-2 text-2xl font-mono font-semibold text-amber-400">—</p>
+            <p class="mt-1 text-xs text-slate-500">Peak-to-trough drop</p>
+          </div>
+
+          <div class="kpi-card col-span-2 sm:col-span-1 bg-surface border border-slate-800/90 rounded-2xl p-4">
+            <div class="flex items-center justify-between gap-1">
+              <p class="text-xs font-medium text-slate-400 uppercase tracking-wider">C++ Compute Time</p>
+              <button
+                type="button"
+                class="help-tip"
+                aria-label="What is C++ Compute Time?"
+                data-tooltip="Exact execution time (in milliseconds) measured inside the compiled C++17 numerical engine using std::chrono::high_resolution_clock."
+              >?</button>
+            </div>
+            <p id="kpiComputeTime" class="mt-2 text-2xl font-mono font-semibold text-emerald-400">—</p>
+            <p id="kpiCount" class="mt-1 text-xs font-mono text-slate-500">0 data points</p>
+          </div>
+        </section>
+
+        <!-- Main Interactive Chart Card -->
+        <section class="bg-surface border border-slate-800/90 rounded-2xl p-5 shadow-xl shadow-black/20">
+          <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div>
+              <div class="flex items-center gap-2.5 flex-wrap">
+                <h2 id="chartTitle" class="text-base font-semibold text-white">Price Series &amp; Bollinger Bands</h2>
+                <button
+                  type="button"
+                  class="help-tip"
+                  aria-label="What are Bollinger Bands?"
+                  data-tooltip="Bollinger Bands plot Rolling Mean ± 2× Rolling Std Dev (shaded blue region). Most normal price movement stays inside the bands; red dots highlight points that breach your Z-score threshold."
+                >?</button>
+                <span id="chartSourceBadge" class="hidden px-2 py-0.5 rounded text-[11px] font-mono uppercase bg-slate-800 text-slate-300 border border-slate-700"></span>
+                <span id="chartRunBadge" class="hidden px-2 py-0.5 rounded text-[11px] font-mono bg-sky-500/10 text-sky-300 border border-sky-500/20"></span>
+              </div>
+              <p id="chartSubtitle" class="text-xs text-slate-400 mt-0.5">
+                Run an analysis or click a saved run from the sidebar to visualize anomalies.
+              </p>
+            </div>
+
+            <div class="flex items-center gap-2">
+              <button
+                id="toggleBandsBtn"
+                type="button"
+                class="px-3 py-1.5 rounded-lg text-xs font-medium bg-elevated hover:bg-slate-700/80 text-sky-300 border border-sky-500/30 transition"
+              >
+                Bands: On
+              </button>
+              <button
+                id="exportJsonBtn"
+                type="button"
+                disabled
+                class="px-3 py-1.5 rounded-lg text-xs font-medium bg-elevated hover:bg-slate-700/80 disabled:opacity-40 disabled:cursor-not-allowed text-slate-300 border border-slate-700 transition"
+              >
+                Export JSON
+              </button>
+            </div>
+          </div>
+
+          <!-- Chart Container with Empty & Loading Overlays -->
+          <div class="relative h-[420px] w-full rounded-xl bg-canvas/60 border border-slate-800/70 p-3">
+            <canvas id="priceChart"></canvas>
+
+            <!-- Empty State Overlay -->
+            <div id="chartEmptyState" class="absolute inset-0 flex flex-col items-center justify-center text-center p-6">
+              <div class="w-12 h-12 rounded-2xl bg-sky-500/10 border border-sky-500/20 flex items-center justify-center mb-3">
+                <svg class="w-6 h-6 text-sky-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M7 12l3-3 3 3 4-4M8 21l4-4 4 4M3 4h18M4 4h16v12a1 1 0 01-1 1H5a1 1 0 01-1-1V4z" />
+                </svg>
+              </div>
+              <p class="text-sm font-medium text-slate-200">Ready for Quantitative Analysis</p>
+              <p class="text-xs text-slate-400 max-w-sm mt-1">
+                Enter a stock ticker above or load the built-in 120-day sample dataset to compute Bollinger Bands and Z-score anomalies via C++17.
+              </p>
+              <div class="flex items-center gap-2.5 mt-4">
+                <button
+                  id="emptyAnalyzeTickerBtn"
+                  type="button"
+                  class="px-3.5 py-2 rounded-lg text-xs font-semibold bg-sky-500 hover:bg-sky-400 text-slate-950 transition"
+                >
+                  Analyze NVDA (6mo)
+                </button>
+                <button
+                  id="emptyLoadSampleBtn"
+                  type="button"
+                  class="px-3.5 py-2 rounded-lg text-xs font-medium bg-elevated hover:bg-slate-700 text-slate-200 border border-slate-700 transition"
+                >
+                  Load Sample CSV
+                </button>
+              </div>
+            </div>
+
+            <!-- Loading State Overlay -->
+            <div id="chartLoadingOverlay" class="hidden absolute inset-0 bg-canvas/80 backdrop-blur-sm rounded-xl flex flex-col items-center justify-center gap-3 z-10">
+              <div class="w-9 h-9 rounded-full border-2 border-sky-500/30 border-t-sky-400 animate-spin"></div>
+              <p id="chartLoadingText" class="text-sm font-medium text-slate-200">Running C++17 numerical engine...</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- Flagged Anomalies Table -->
+        <section class="bg-surface border border-slate-800/90 rounded-2xl overflow-hidden shadow-xl shadow-black/20">
+          <div class="px-5 py-4 border-b border-slate-800/80 flex items-center justify-between gap-3">
+            <div>
+              <h2 class="text-base font-semibold text-white">Flagged Anomalies</h2>
+              <p class="text-xs text-slate-400 mt-0.5">Click any row to highlight the point on the chart</p>
+            </div>
+            <span id="anomaliesTableCount" class="px-2.5 py-1 rounded-full text-xs font-mono font-medium bg-rose-500/10 text-rose-300 border border-rose-500/20">
+              0 flagged
+            </span>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="border-b border-slate-800/80 bg-canvas/50 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
+                  <th class="py-3 px-5">Date / Timestamp</th>
+                  <th class="py-3 px-5 text-right">Value</th>
+                  <th class="py-3 px-5 text-right">
+                    <span class="inline-flex items-center gap-1 justify-end">
+                      Daily % Return
+                      <button
+                        type="button"
+                        class="help-tip"
+                        aria-label="What is Daily % Return?"
+                        data-tooltip="Percentage change from the previous trading day's value: (today − yesterday) / yesterday × 100."
+                      >?</button>
+                    </span>
+                  </th>
+                  <th class="py-3 px-5 text-right">
+                    <span class="inline-flex items-center gap-1 justify-end">
+                      Z-Score
+                      <button
+                        type="button"
+                        class="help-tip"
+                        aria-label="What is Z-Score?"
+                        data-tooltip="Number of rolling standard deviations (σ) this price sits above (+) or below (−) its rolling moving average."
+                      >?</button>
+                    </span>
+                  </th>
+                  <th class="py-3 px-5 text-right">Direction</th>
+                </tr>
+              </thead>
+              <tbody id="anomaliesTableBody" class="divide-y divide-slate-800/60 text-sm">
+                <tr>
+                  <td colspan="5" class="py-10 px-5 text-center text-xs text-slate-500">
+                    No analysis loaded yet.
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+      </div>
+
+      <!-- Right Sidebar: Past Runs (3 cols on lg+) -->
+      <aside class="lg:col-span-3 bg-surface border border-slate-800/90 rounded-2xl shadow-xl shadow-black/20 flex flex-col lg:sticky lg:top-20 lg:max-h-[calc(100vh-6.5rem)]">
+        <div class="px-4 py-4 border-b border-slate-800/80 flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <h2 class="text-sm font-semibold text-white">Past Runs</h2>
+            <button
+              type="button"
+              class="help-tip"
+              aria-label="What are Past Runs?"
+              data-tooltip="Every analysis run is saved in PostgreSQL. Click any past run to reload its chart and anomalies, or click the trash icon to delete it."
+            >?</button>
+            <span id="runsCountBadge" class="px-2 py-0.5 rounded-full text-[11px] font-mono bg-elevated text-slate-300 border border-slate-700">
+              0
+            </span>
+          </div>
+          <button
+            id="refreshRunsBtn"
+            type="button"
+            title="Refresh past runs"
+            class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-elevated transition"
+          >
+            <svg id="refreshRunsIcon" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+            </svg>
+          </button>
+        </div>
+
+        <div id="runsErrorBanner" class="hidden mx-3 mt-3 p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300"></div>
+
+        <div id="runsList" class="p-3 space-y-2 overflow-y-auto flex-1 custom-scrollbar">
+          <div class="py-10 text-center text-xs text-slate-500">
+            Loading saved runs...
+          </div>
+        </div>
+      </aside>
+
+    </div>
+  </main>
+
+  <!-- Floating Accessible Hover Tooltip -->
+  <div id="floatingTooltip" role="tooltip" class="floating-tooltip hidden" aria-hidden="true"></div>
+
+  <script src="./sampleData.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

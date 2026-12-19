@@ -1,0 +1,27 @@
+# Git & editor files
+.git
+.gitignore
+.vscode
+.idea
+
+# Python environments & caches
+**/__pycache__
+**/*.py[cod]
+**/.venv
+**/venv
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+
+# Local env files (injected via docker-compose instead of baked into images)
+**/.env
+!.env.example
+!**/.env.example
+
+# Local Windows / C++ build artifacts
+build/
+engine/build/
+engine/quant_engine
+**/*.exe
+**/*.o
+**/*.obj
