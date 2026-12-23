@@ -1,12 +1,26 @@
 # QuantLens
 
-Full-stack time-series & stock anomaly detection platform powered by a **C++17 numerical engine**, **Python FastAPI + PostgreSQL (`asyncpg`)** backend, and an interactive **Tailwind CSS + Chart.js** web dashboard.
+Full-stack time-series & stock anomaly detection platform powered by a **C++17 numerical engine** (compiled natively for the FastAPI backend and to **WebAssembly** for GitHub Pages), **Python FastAPI + PostgreSQL (`asyncpg`)** backend, and an interactive **Tailwind CSS + Chart.js** web dashboard.
+
+> **Live Interactive Demo (GitHub Pages — C++17 WebAssembly):** [https://eliteduckie.github.io/QuantLens/](https://eliteduckie.github.io/QuantLens/)
 
 ## Architecture
 
-- **`engine/`** — Zero-dependency C++17 numerical engine computing summary statistics (mean, sample std dev, min, max, max drawdown %, simple linear regression), rolling Bollinger Bands, daily % returns, Z-score anomaly detection, and microsecond-precision execution timing (`std::chrono::high_resolution_clock`).
+- **`engine/`** — Zero-dependency C++17 numerical engine computing summary statistics (mean, sample std dev, min, max, max drawdown %, simple linear regression), rolling Bollinger Bands, daily % returns, Z-score anomaly detection, and microsecond-precision execution timing (`std::chrono::high_resolution_clock`). Compiles both as a native CLI binary and as a WebAssembly module (`em++`) with Embind.
 - **`backend/`** — Async FastAPI API with `asyncpg` connection pooling, `yfinance` market data fetching (with local CSV fallback), C++ subprocess runner, and PostgreSQL persistence (`datasets`, `price_points`, `analysis_runs`, `anomalies`).
-- **`frontend/`** — Zero-build dark-mode interactive dashboard with Stock Ticker & CSV Upload modes, KPI summary cards, shaded Bollinger Band Chart.js plots with crimson anomaly markers, hover `?` tooltips, flagged anomalies table, and a Past Runs sidebar.
+- **`frontend/`** — Zero-build dark-mode interactive dashboard with Stock Ticker & CSV Upload modes, KPI summary cards, shaded Bollinger Band Chart.js plots with crimson anomaly markers, hover `?` tooltips, flagged anomalies table, Past Runs sidebar, and automatic **Browser Demo Mode** (C++17 WASM + bundled market snapshots + `localStorage` persistence) when hosted statically on GitHub Pages.
+
+---
+
+## GitHub Pages Deployment (C++17 WebAssembly)
+
+The included workflow (`.github/workflows/pages.yml`) automatically:
+1. Compiles and smoke-tests `engine/main.cpp` natively with `g++`.
+2. Compiles the same `engine/main.cpp` to WebAssembly (`quant_engine.js` + `quant_engine.wasm`) using Emscripten.
+3. Cross-verifies in Node.js that the C++17 WASM output matches the native C++17 binary identically.
+4. Refreshes bundled 2-year Yahoo Finance market snapshots (with deterministic built-in fallback datasets) and deploys `frontend/` + WASM to GitHub Pages.
+
+To enable it on GitHub: open repository **Settings → Pages** and set **Source** to **GitHub Actions**. The live dashboard will deploy to `https://eliteduckie.github.io/QuantLens/`.
 
 ---
 

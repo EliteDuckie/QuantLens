@@ -5,7 +5,7 @@ RUN rm -f /etc/nginx/conf.d/default.conf
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 
 # Copy static dashboard assets
-COPY index.html styles.css app.js sampleData.js /usr/share/nginx/html/
+COPY index.html styles.css app.js sampleData.js demoDatasets.js localEngine.js /usr/share/nginx/html/
 
 EXPOSE 80
 

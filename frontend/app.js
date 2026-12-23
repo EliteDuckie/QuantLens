@@ -1,9 +1,14 @@
 (() => {
   'use strict';
 
-  const DEFAULT_API_BASE =
-    window.location.protocol.startsWith('http') &&
-    ['8000', '3000', '80', ''].includes(window.location.port)
+  const IS_STATIC_HOST =
+    window.location.protocol === 'file:' ||
+    window.location.hostname.endsWith('.github.io');
+
+  const DEFAULT_API_BASE = IS_STATIC_HOST
+    ? ''
+    : window.location.protocol.startsWith('http') &&
+        ['8000', '3000', '80', ''].includes(window.location.port)
       ? window.location.origin
       : 'http://127.0.0.1:8000';
   const STORAGE_KEY_API = 'quantlens_api_base_url';
@@ -79,6 +84,9 @@
 
   const state = {
     mode: 'ticker', // 'ticker' | 'csv'
+    runtimeMode: IS_STATIC_HOST ? 'browser' : 'api', // 'api' | 'browser'
+    demoBannerDismissed: false,
+    hasBootstrappedDemo: false,
     selectedFile: null,
     activeRunId: null,
     currentResult: null,
@@ -96,10 +104,16 @@
 
   // DOM References
   const el = {
+    engineHeaderBadge: document.getElementById('engineHeaderBadge'),
     apiBaseUrlInput: document.getElementById('apiBaseUrlInput'),
     healthBadge: document.getElementById('healthBadge'),
     healthDot: document.getElementById('healthDot'),
     healthText: document.getElementById('healthText'),
+
+    demoModeBanner: document.getElementById('demoModeBanner'),
+    demoModeTitle: document.getElementById('demoModeTitle'),
+    demoModeMessage: document.getElementById('demoModeMessage'),
+    dismissDemoBtn: document.getElementById('dismissDemoBtn'),
 
     tabTicker: document.getElementById('tabTicker'),
     tabCsv: document.getElementById('tabCsv'),
@@ -138,6 +152,8 @@
     kpiAnomalies: document.getElementById('kpiAnomalies'),
     kpiAnomalyRate: document.getElementById('kpiAnomalyRate'),
     kpiDrawdown: document.getElementById('kpiDrawdown'),
+    kpiComputeLabel: document.getElementById('kpiComputeLabel'),
+    kpiComputeTip: document.getElementById('kpiComputeTip'),
     kpiComputeTime: document.getElementById('kpiComputeTime'),
     kpiCount: document.getElementById('kpiCount'),
 
@@ -157,6 +173,7 @@
     anomaliesTableCount: document.getElementById('anomaliesTableCount'),
     anomaliesTableBody: document.getElementById('anomaliesTableBody'),
 
+    runsHelpTip: document.getElementById('runsHelpTip'),
     runsCountBadge: document.getElementById('runsCountBadge'),
     refreshRunsBtn: document.getElementById('refreshRunsBtn'),
     refreshRunsIcon: document.getElementById('refreshRunsIcon'),
@@ -168,8 +185,8 @@
   // --- Utilities ---
 
   function getApiBase() {
-    const raw = (el.apiBaseUrlInput?.value || DEFAULT_API_BASE).trim();
-    return raw.replace(/\/+$/, '') || DEFAULT_API_BASE;
+    const raw = (el.apiBaseUrlInput?.value ?? DEFAULT_API_BASE).trim();
+    return raw.replace(/\/+$/, '');
   }
 
   function escapeHtml(str) {
@@ -325,32 +342,141 @@
     el.chartLoadingOverlay.classList.toggle('hidden', !isLoading);
   }
 
-  // --- Backend Health Check ---
+  // --- Backend Health Check & Browser WASM Mode ---
+
+  function activateApiMode() {
+    state.runtimeMode = 'api';
+    if (el.engineHeaderBadge) {
+      el.engineHeaderBadge.textContent = 'C++17 Engine';
+    }
+    if (el.kpiComputeLabel) {
+      el.kpiComputeLabel.textContent = 'C++ Compute Time';
+    }
+    if (el.kpiComputeTip) {
+      el.kpiComputeTip.setAttribute(
+        'data-tooltip',
+        'Exact execution time (in milliseconds) measured inside the compiled C++17 numerical engine using std::chrono::high_resolution_clock.'
+      );
+    }
+    if (el.runsHelpTip) {
+      el.runsHelpTip.setAttribute(
+        'data-tooltip',
+        'Every analysis run is saved in PostgreSQL. Click any past run to reload its chart and anomalies, or click the trash icon to delete it.'
+      );
+    }
+    el.demoModeBanner?.classList.add('hidden');
+  }
+
+  async function activateBrowserMode() {
+    state.runtimeMode = 'browser';
+
+    const localEngine = window.QuantLensLocalEngine;
+    const demoData = window.QuantLensDemoData;
+    const info = localEngine ? await localEngine.init() : { isWasm: false, label: 'Browser Engine' };
+    if (demoData) {
+      await demoData.loadLiveSnapshot();
+    }
+    const snap = demoData ? demoData.getSnapshotMeta() : { hasRealSnapshot: false };
+
+    if (el.engineHeaderBadge) {
+      el.engineHeaderBadge.textContent = info.isWasm ? 'C++17 WASM' : 'Browser Engine';
+    }
+    el.healthDot.className = 'w-2 h-2 rounded-full bg-sky-400 shadow-[0_0_8px_rgba(56,189,248,0.85)]';
+    el.healthText.textContent = info.isWasm ? 'C++17 WASM Ready' : 'Browser Mode Ready';
+    el.healthBadge.title = info.isWasm
+      ? 'Running compiled C++17 engine via WebAssembly in your browser. Enter a FastAPI URL in the API bar to connect a live backend.'
+      : 'Running in-browser JS fallback engine. Enter a FastAPI URL in the API bar to connect a live backend.';
+
+    if (el.kpiComputeLabel) {
+      el.kpiComputeLabel.textContent = info.isWasm ? 'C++17 WASM Time' : 'Compute Time';
+    }
+    if (el.kpiComputeTip) {
+      el.kpiComputeTip.setAttribute(
+        'data-tooltip',
+        info.isWasm
+          ? 'Exact execution time (in milliseconds) measured inside your compiled C++17 engine running in-browser via WebAssembly.'
+          : 'Execution time (in milliseconds) measured inside the in-browser statistical engine.'
+      );
+    }
+    if (el.runsHelpTip) {
+      el.runsHelpTip.setAttribute(
+        'data-tooltip',
+        'In Browser Mode, past runs are saved locally in your browser (localStorage). Connect a FastAPI backend for PostgreSQL persistence.'
+      );
+    }
+
+    if (el.demoModeTitle && el.demoModeMessage) {
+      el.demoModeTitle.textContent = info.isWasm
+        ? 'Interactive Browser Mode — C++17 WebAssembly Engine'
+        : 'Interactive Browser Mode — Client-Side Engine';
+
+      const dataDesc = snap.hasRealSnapshot
+        ? `real Yahoo Finance snapshots (updated ${snap.generatedAt})`
+        : 'bundled multi-year market datasets';
+
+      el.demoModeMessage.innerHTML =
+        `Running ${info.isWasm ? 'the compiled C++17 numerical engine directly in your browser via WebAssembly' : 'the statistical engine directly in your browser'} with ${escapeHtml(dataDesc)}, live CSV uploads, and localStorage Past Runs. For live Yahoo Finance + PostgreSQL persistence, run the full stack via ` +
+        '<a href="https://github.com/EliteDuckie/QuantLens" target="_blank" rel="noopener" class="underline text-sky-300 hover:text-white">Docker Compose</a>.';
+    }
+
+    if (!state.demoBannerDismissed) {
+      el.demoModeBanner?.classList.remove('hidden');
+    }
+
+    await fetchRuns();
+
+    if (!state.hasBootstrappedDemo && !state.currentResult) {
+      state.hasBootstrappedDemo = true;
+      if (state.runs.length > 0) {
+        await loadRunById(state.runs[0].id);
+      } else {
+        el.tickerInput.value = 'NVDA';
+        el.periodSelect.value = '6mo';
+        updateClearTickerBtn();
+        await runTickerAnalysis();
+      }
+    }
+  }
 
   async function checkHealth() {
+    const apiBase = getApiBase();
+    if (!apiBase) {
+      await activateBrowserMode();
+      return;
+    }
+
     el.healthDot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse';
     el.healthText.textContent = 'Checking API...';
-    el.healthBadge.title = `Checking ${getApiBase()}/api/health`;
+    el.healthBadge.title = `Checking ${apiBase}/api/health`;
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3000);
 
     try {
-      const res = await fetch(`${getApiBase()}/api/health`);
+      const res = await fetch(`${apiBase}/api/health`, { signal: controller.signal });
+      clearTimeout(timer);
       const data = await res.json().catch(() => null);
 
       if (res.ok && data?.status === 'ok') {
+        activateApiMode();
         el.healthDot.className = 'w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]';
         el.healthText.textContent = 'API & Engine Ready';
         el.healthBadge.title = `PostgreSQL connected | Engine: ${data.engine?.path || 'ready'}`;
-      } else {
+        await fetchRuns();
+      } else if (data && typeof data === 'object' && ('database' in data || 'engine' in data)) {
+        activateApiMode();
         const dbState = data?.database?.connected ? 'DB OK' : `DB Error: ${data?.database?.error || 'down'}`;
         const engState = data?.engine?.available ? 'Engine OK' : `Engine Error: ${data?.engine?.error || 'missing'}`;
         el.healthDot.className = 'w-2 h-2 rounded-full bg-amber-400';
         el.healthText.textContent = 'Backend Degraded';
         el.healthBadge.title = `${dbState} | ${engState}`;
+        await fetchRuns();
+      } else {
+        await activateBrowserMode();
       }
     } catch {
-      el.healthDot.className = 'w-2 h-2 rounded-full bg-rose-500';
-      el.healthText.textContent = 'Backend Offline';
-      el.healthBadge.title = `Unable to reach ${getApiBase()}/api/health`;
+      clearTimeout(timer);
+      await activateBrowserMode();
     }
   }
 
@@ -495,7 +621,11 @@
 
     el.kpiDrawdown.textContent = `${fmtNum(s.max_drawdown_pct, 2)}%`;
 
-    el.kpiComputeTime.textContent = `${Number(data.execution_time_ms).toFixed(3)} ms`;
+    const execMs = Number(data.execution_time_ms);
+    el.kpiComputeTime.textContent =
+      state.runtimeMode === 'browser' && execMs <= 0
+        ? '< 0.100 ms'
+        : `${execMs.toFixed(3)} ms`;
     el.kpiCount.textContent = `${count} data points`;
   }
 
@@ -835,9 +965,10 @@
     el.runsCountBadge.textContent = String(state.runs.length);
 
     if (state.runs.length === 0) {
+      const storageName = state.runtimeMode === 'browser' ? 'your browser (localStorage)' : 'PostgreSQL';
       el.runsList.innerHTML = `
         <div class="py-10 px-3 text-center text-xs text-slate-500">
-          No saved runs yet. Analyze a ticker or CSV to persist runs in PostgreSQL.
+          No saved runs yet. Analyze a ticker or CSV to persist runs in ${storageName}.
         </div>
       `;
       return;
@@ -918,6 +1049,16 @@
     el.refreshRunsIcon.classList.add('animate-spin');
     el.runsErrorBanner.classList.add('hidden');
 
+    if (state.runtimeMode === 'browser') {
+      try {
+        state.runs = window.QuantLensLocalEngine ? window.QuantLensLocalEngine.store.listRuns() : [];
+        renderRunsSidebar();
+      } finally {
+        el.refreshRunsIcon.classList.remove('animate-spin');
+      }
+      return;
+    }
+
     try {
       const data = await apiFetch('/api/runs?limit=50');
       state.runs = Array.isArray(data.runs) ? data.runs : [];
@@ -942,7 +1083,15 @@
     setLoading(true, `Loading saved run #${runId}...`);
 
     try {
-      const raw = await apiFetch(`/api/runs/${runId}`);
+      let raw;
+      if (state.runtimeMode === 'browser') {
+        raw = window.QuantLensLocalEngine?.store.getRun(runId);
+        if (!raw) {
+          throw new Error(`Saved run #${runId} was not found in browser storage.`);
+        }
+      } else {
+        raw = await apiFetch(`/api/runs/${runId}`);
+      }
       const normalized = normalizeAnalysisPayload(raw);
 
       // Sync parameter controls to match the loaded run
@@ -961,7 +1110,11 @@
   async function deleteRunById(runId) {
     hideError();
     try {
-      await apiFetch(`/api/runs/${runId}`, { method: 'DELETE' });
+      if (state.runtimeMode === 'browser') {
+        window.QuantLensLocalEngine?.store.deleteRun(runId);
+      } else {
+        await apiFetch(`/api/runs/${runId}`, { method: 'DELETE' });
+      }
       state.runs = state.runs.filter((r) => Number(r.id) !== Number(runId));
       if (state.activeRunId === runId) {
         state.activeRunId = null;
@@ -1009,6 +1162,45 @@
       return;
     }
 
+    if (state.runtimeMode === 'browser') {
+      const engineLabel = window.QuantLensLocalEngine?.getEngineInfo?.().label || 'C++17 WASM';
+      setLoading(true, `Analyzing ${ticker} (${period}) with ${engineLabel}...`);
+      try {
+        const dataset = await window.QuantLensDemoData.getTickerDataset(ticker, period);
+        const engineOut = await window.QuantLensLocalEngine.analyzePoints(
+          dataset.points,
+          params.windowSize,
+          params.zThreshold
+        );
+        const saved = window.QuantLensLocalEngine.store.saveRun(
+          {
+            source_type: dataset.source_type,
+            symbol: dataset.symbol,
+            fallback_used: dataset.fallback_used,
+            fallback_reason: dataset.fallback_reason,
+            window_size: params.windowSize,
+            z_threshold: params.zThreshold,
+            execution_time_ms: engineOut.execution_time_ms,
+            summary: engineOut.summary,
+            series: engineOut.series,
+            anomalies: engineOut.anomalies,
+          },
+          dataset.points
+        );
+
+        const normalized = normalizeAnalysisPayload(saved);
+        saveRecentTicker(ticker, POPULAR_BY_SYMBOL.get(ticker)?.name || '');
+        closeTickerDropdown();
+        renderFullAnalysis(normalized);
+        await fetchRuns();
+      } catch (err) {
+        showError(err.message);
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
     setLoading(true, `Fetching ${ticker} (${period}) and running C++17 engine...`);
     try {
       const raw = await apiFetch('/api/analyze', {
@@ -1053,6 +1245,48 @@
       return;
     }
 
+    if (state.runtimeMode === 'browser') {
+      if (file.size > 10 * 1024 * 1024) {
+        showError('Uploaded CSV exceeds maximum size of 10 MB.');
+        return;
+      }
+      const engineLabel = window.QuantLensLocalEngine?.getEngineInfo?.().label || 'C++17 WASM';
+      setLoading(true, `Analyzing ${file.name} with ${engineLabel}...`);
+      try {
+        const csvText = await file.text();
+        const engineOut = await window.QuantLensLocalEngine.analyzeCsvText(
+          csvText,
+          params.windowSize,
+          params.zThreshold
+        );
+        const saved = window.QuantLensLocalEngine.store.saveRun(
+          {
+            source_type: 'csv',
+            symbol: file.name || 'uploaded.csv',
+            fallback_used: false,
+            fallback_reason: null,
+            window_size: params.windowSize,
+            z_threshold: params.zThreshold,
+            execution_time_ms: engineOut.execution_time_ms,
+            summary: engineOut.summary,
+            series: engineOut.series,
+            anomalies: engineOut.anomalies,
+          },
+          engineOut.points
+        );
+
+        const normalized = normalizeAnalysisPayload(saved);
+        closeTickerDropdown();
+        renderFullAnalysis(normalized);
+        await fetchRuns();
+      } catch (err) {
+        showError(err.message);
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
     const formData = new FormData();
     formData.append('file', file);
     formData.append('window', String(params.windowSize));
@@ -1066,7 +1300,6 @@
       });
 
       const normalized = normalizeAnalysisPayload(raw);
-      saveRecentTicker(ticker, POPULAR_BY_SYMBOL.get(ticker)?.name || '');
       closeTickerDropdown();
       renderFullAnalysis(normalized);
       await fetchRuns();
@@ -1334,7 +1567,9 @@
               ${
                 isSearchingRemote
                   ? '<span class="text-[10px] font-mono text-sky-400 animate-pulse">Searching market...</span>'
-                  : '<span class="text-[10px] font-mono text-slate-500">Live Yahoo Finance</span>'
+                  : state.runtimeMode === 'browser'
+                    ? '<span class="text-[10px] font-mono text-slate-500">Bundled Market Catalog</span>'
+                    : '<span class="text-[10px] font-mono text-slate-500">Live Yahoo Finance</span>'
               }
             </div>
             <div class="divide-y divide-slate-800/50">${rows.join('')}</div>
@@ -1407,6 +1642,11 @@
 
     const q = query.trim();
     if (!q) return;
+
+    if (state.runtimeMode === 'browser' || !getApiBase()) {
+      renderTickerDropdown(q, [], false);
+      return;
+    }
 
     const cacheKey = q.toUpperCase();
     if (state.remoteSearchCache.has(cacheKey)) {
@@ -1579,7 +1819,11 @@
 
   function initEvents() {
     // Load saved API base URL if present, otherwise use smart default
-    const savedApi = localStorage.getItem(STORAGE_KEY_API);
+    let savedApi = (localStorage.getItem(STORAGE_KEY_API) || '').trim();
+    if (IS_STATIC_HOST && savedApi && savedApi.includes('.github.io')) {
+      localStorage.removeItem(STORAGE_KEY_API);
+      savedApi = '';
+    }
     if (el.apiBaseUrlInput) {
       el.apiBaseUrlInput.value = savedApi || DEFAULT_API_BASE;
     }
@@ -1587,14 +1831,21 @@
     el.apiBaseUrlInput?.addEventListener('change', () => {
       const cleaned = getApiBase();
       el.apiBaseUrlInput.value = cleaned;
-      localStorage.setItem(STORAGE_KEY_API, cleaned);
+      if (cleaned) {
+        localStorage.setItem(STORAGE_KEY_API, cleaned);
+      } else {
+        localStorage.removeItem(STORAGE_KEY_API);
+      }
       checkHealth();
-      fetchRuns();
     });
 
     el.healthBadge.addEventListener('click', () => {
       checkHealth();
-      fetchRuns();
+    });
+
+    el.dismissDemoBtn?.addEventListener('click', () => {
+      state.demoBannerDismissed = true;
+      el.demoModeBanner?.classList.add('hidden');
     });
 
     el.tabTicker.addEventListener('click', () => setMode('ticker'));
@@ -1684,6 +1935,5 @@
     initTickerCombobox();
     initTooltips();
     checkHealth();
-    fetchRuns();
   });
 })();

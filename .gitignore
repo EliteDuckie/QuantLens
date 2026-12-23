@@ -228,3 +228,9 @@ build/
 *.exe
 engine/quant_engine
 
+# GitHub Pages / WebAssembly build outputs
+_site/
+frontend/wasm/
+frontend/demoMarketData.json
+
+

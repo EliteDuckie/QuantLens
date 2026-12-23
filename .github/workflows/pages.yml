@@ -1,0 +1,89 @@
+name: Build C++17 WASM & Deploy to GitHub Pages
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Compile and smoke-test native C++17 engine
+        run: |
+          g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -o /tmp/quant_engine engine/main.cpp
+          /tmp/quant_engine --input engine/sample_data.csv --window 20 --z-threshold 2.5 > /tmp/native_out.json
+
+      - name: Setup Emscripten SDK
+        uses: emscripten-core/setup-emsdk@v16
+        with:
+          version: "latest"
+
+      - name: Compile C++17 engine to WebAssembly
+        run: |
+          mkdir -p _site/wasm
+          em++ -std=c++17 -O3 -lembind -fexceptions \
+            -s MODULARIZE=1 \
+            -s EXPORT_NAME=createQuantLensEngine \
+            -s ENVIRONMENT=web,node \
+            -s ALLOW_MEMORY_GROWTH=1 \
+            -s FILESYSTEM=0 \
+            -o _site/wasm/quant_engine.js \
+            engine/main.cpp
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Verify C++17 WASM output matches native binary
+        run: node scripts/verify_wasm.mjs _site/wasm/quant_engine.js /tmp/native_out.json engine/sample_data.csv
+
+      - name: Stage static frontend assets
+        run: |
+          cp frontend/index.html frontend/styles.css frontend/app.js \
+             frontend/sampleData.js frontend/demoDatasets.js frontend/localEngine.js \
+             _site/
+          touch _site/.nojekyll
+
+      - name: Setup Python for market snapshot refresh
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Fetch latest Yahoo Finance snapshots (best-effort)
+        continue-on-error: true
+        run: |
+          python -m pip install --upgrade pip yfinance
+          python scripts/fetch_demo_datasets.py --out _site/demoMarketData.json --period 2y
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: "_site"
+
+  deploy:
+    needs: build
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

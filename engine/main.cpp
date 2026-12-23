@@ -1,8 +1,10 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#ifndef __EMSCRIPTEN__
 #include <cstdlib>
 #include <fstream>
+#endif
 #include <iomanip>
 #include <iostream>
 #include <limits>
@@ -11,6 +13,9 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#ifdef __EMSCRIPTEN__
+#include <emscripten/bind.h>
+#endif
 
 namespace quantlens {
 
@@ -118,6 +123,7 @@ std::string format_optional(const std::optional<double>& opt, int precision = 6)
     return format_number(*opt, precision);
 }
 
+#ifndef __EMSCRIPTEN__
 void print_usage(const char* program_name) {
     std::cerr << "Usage: " << program_name
               << " --input <path_to_csv> [--window <int, default 20>]"
@@ -183,13 +189,9 @@ bool parse_args(int argc, char* argv[], Config& config) {
     }
     return true;
 }
+#endif
 
-std::vector<DataPoint> read_csv(const std::string& path) {
-    std::ifstream file(path);
-    if (!file.is_open()) {
-        throw std::runtime_error("Failed to open input CSV file: " + path);
-    }
-
+std::vector<DataPoint> read_csv_stream(std::istream& file) {
     std::vector<DataPoint> points;
     std::string line;
     std::size_t line_number = 0;
@@ -252,6 +254,16 @@ std::vector<DataPoint> read_csv(const std::string& path) {
 
     return points;
 }
+
+#ifndef __EMSCRIPTEN__
+std::vector<DataPoint> read_csv(const std::string& path) {
+    std::ifstream file(path);
+    if (!file.is_open()) {
+        throw std::runtime_error("Failed to open input CSV file: " + path);
+    }
+    return read_csv_stream(file);
+}
+#endif
 
 AnalysisResult analyze(const std::vector<DataPoint>& data, const Config& config) {
     AnalysisResult result;
@@ -430,8 +442,52 @@ void write_json(std::ostream& out, const AnalysisResult& result) {
         << "}\n";
 }
 
+std::string analyze_csv_string(const std::string& csv_content, int window, double z_threshold) {
+    if (window < 2) {
+        throw std::invalid_argument("Rolling window must be an integer >= 2.");
+    }
+    if (!std::isfinite(z_threshold) || z_threshold <= 0.0) {
+        throw std::invalid_argument("Z-score threshold must be a positive number.");
+    }
+
+    Config config;
+    config.window = window;
+    config.z_threshold = z_threshold;
+
+    const auto start_time = std::chrono::high_resolution_clock::now();
+
+    std::istringstream iss(csv_content);
+    const auto data = read_csv_stream(iss);
+    auto result = analyze(data, config);
+
+    const auto end_time = std::chrono::high_resolution_clock::now();
+    result.execution_time_ms =
+        std::chrono::duration<double, std::milli>(end_time - start_time).count();
+
+    std::ostringstream out;
+    write_json(out, result);
+    return out.str();
+}
+
 }  // namespace quantlens
 
+#ifdef __EMSCRIPTEN__
+namespace {
+
+std::string analyze_csv_wasm(const std::string& csv_content, int window, double z_threshold) {
+    try {
+        return quantlens::analyze_csv_string(csv_content, window, z_threshold);
+    } catch (const std::exception& ex) {
+        return std::string("{\"error\":\"") + quantlens::json_escape(ex.what()) + "\"}";
+    }
+}
+
+}  // namespace
+
+EMSCRIPTEN_BINDINGS(quantlens_engine) {
+    emscripten::function("analyzeCsv", &analyze_csv_wasm);
+}
+#else
 int main(int argc, char* argv[]) {
     quantlens::Config config;
     if (!quantlens::parse_args(argc, argv, config)) {
@@ -457,3 +513,4 @@ int main(int argc, char* argv[]) {
 
     return 0;
 }
+#endif
